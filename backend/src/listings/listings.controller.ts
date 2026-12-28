@@ -70,8 +70,8 @@ export class ListingsController {
 
   @Post('listings/:id/publish')
   @HttpCode(HttpStatus.OK)
-  publish(@Param('id', ParseUUIDPipe) id: string, @GetUser() user: RequestUser) {
-    return this.listings.publish(id, user);
+  publish(@Param('id', ParseUUIDPipe) id: string, @GetUser() user: RequestUser, @Body() body?: { allowWithoutNotice?: boolean }) {
+    return this.listings.publish(id, user, { allowWithoutNotice: body?.allowWithoutNotice === true });
   }
 
   @Post('listings/:id/unpublish')

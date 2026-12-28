@@ -402,7 +402,7 @@ export class ListingsService {
 
   // ---------- publish ----------
 
-  async publish(id: string, user: RequestUser) {
+  async publish(id: string, user: RequestUser, opts: { allowWithoutNotice?: boolean } = {}) {
     this.assertCanPublish(user);
     const listing = await this.prisma.listing.findFirst({ where: { id, deletedAt: null }, include: fullInclude });
     if (!listing) throw new NotFoundException('Listing not found');
@@ -416,13 +416,22 @@ export class ListingsService {
     }
 
     const check = publishChecklist(this.draftOf(listing));
-    if (!check.canPublish) {
-      throw new UnprocessableEntityException({ code: 'incomplete', message: `Missing: ${check.missing.join(', ')}`, missing: check.missing });
+    // Only the notice document can be waived, and only by the admin: some sources (Pioneer) don't put their notices online.
+    const missingKeys = check.items.filter((i) => i.level === 'required' && !i.ok).map((i) => i.key);
+    const onlyNoticeMissing = missingKeys.length === 1 && missingKeys[0] === 'documents';
+    const waived = !check.canPublish && onlyNoticeMissing && user.staffRole === 'admin' && opts.allowWithoutNotice === true;
+    if (!check.canPublish && !waived) {
+      throw new UnprocessableEntityException({
+        code: 'incomplete',
+        message: `Missing: ${check.missing.join(', ')}`,
+        missing: check.missing,
+        overridable: onlyNoticeMissing && user.staffRole === 'admin',
+      });
     }
 
     await this.prisma.$transaction(async (tx) => {
       await tx.listing.update({ where: { id }, data: { published: true, publishedAt: new Date(), publishedById: user.id } });
-      await this.audit(tx, user, 'publish', 'listing', id, null);
+      await this.audit(tx, user, 'publish', 'listing', id, waived ? { override: 'Published by the admin without the notice document (not available online from the source).' } : null);
     });
     return this.get(id);
   }
