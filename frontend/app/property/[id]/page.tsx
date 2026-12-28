@@ -156,8 +156,8 @@ export default async function PropertyPage({ params }: { params: Promise<{ id: s
           </dl>
         )}
 
-        <div className="grid gap-14 py-16 md:grid-cols-12 md:gap-10">
-          <div className="space-y-16 md:col-span-7">
+        <div className="grid gap-14 py-16 md:grid-cols-[minmax(0,7fr)_minmax(0,3fr)] md:gap-10">
+          <div className="space-y-16">
             {p.description && (
               <section>
                 <SectionKicker n="I.">The property</SectionKicker>
@@ -211,9 +211,9 @@ export default async function PropertyPage({ params }: { params: Promise<{ id: s
             </section>
           </div>
 
-          <aside className="space-y-8 md:col-span-5">
+          <aside className="space-y-8">
             <div className="md:sticky md:top-24 md:space-y-8">
-              <AskAIPanel listingId={l.id} documentCount={l.documents.length} />
+              <AskAIPanel listingId={l.id} title={title(l)} documentCount={l.documents.length} />
             </div>
           </aside>
         </div>
