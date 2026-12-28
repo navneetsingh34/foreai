@@ -1,5 +1,5 @@
 // Listing types, labels and API calls (FOREAI Admin Panel Data Spec v1.0).
-import { api } from "./api";
+import { api, ApiError } from "./api";
 
 // ---------- enums + UI labels (spec section 4) ----------
 
@@ -311,7 +311,19 @@ export const listingsApi = {
   verify: (id: string) => api<{ lastVerifiedAt: string }>(`/listings/${id}/verify`, json("POST")),
   setStatus: (id: string, status: ListingStatus, note?: string) =>
     api<ListingDetail>(`/listings/${id}/status`, json("PATCH", { status, note })),
-  publish: (id: string) => api<ListingDetail>(`/listings/${id}/publish`, json("POST")),
+  publish: async (id: string): Promise<ListingDetail> => {
+    try {
+      return await api<ListingDetail>(`/listings/${id}/publish`, json("POST"));
+    } catch (e) {
+      // Admin only: the one missing item is the notice document, which some sources don't put online. Ask before waiving it.
+      if (e instanceof ApiError && e.status === 422 && e.data.overridable === true) {
+        const ok = window.confirm("This listing has no notice document attached, and the source doesn't provide one online.\n\nPublish it anyway? This is recorded in the listing's history.");
+        if (!ok) throw new Error("Not published.");
+        return api<ListingDetail>(`/listings/${id}/publish`, json("POST", { allowWithoutNotice: true }));
+      }
+      throw e;
+    }
+  },
   unpublish: (id: string) => api<ListingDetail>(`/listings/${id}/unpublish`, json("POST")),
 
   match: (params: { countyId: number; parcel?: string; address?: string; excludePropertyId?: string }) => {
