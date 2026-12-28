@@ -1,0 +1,15 @@
+-- AlterTable
+ALTER TABLE "ai_usage" ADD COLUMN     "plan_name" TEXT;
+
+-- AlterTable
+ALTER TABLE "plans" ADD COLUMN     "ai_tokens_per_month" INTEGER;
+
+-- CreateTable
+CREATE TABLE "app_settings" (
+    "key" TEXT NOT NULL,
+    "value" JSONB NOT NULL,
+    "updated_at" TIMESTAMPTZ(6) NOT NULL,
+
+    CONSTRAINT "app_settings_pkey" PRIMARY KEY ("key")
+);
+

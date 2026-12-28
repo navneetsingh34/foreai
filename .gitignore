@@ -1,0 +1,20 @@
+# Secrets and local settings: never commit these
+.env
+.env.*
+!.env.example
+**/.env
+**/.env.*
+!**/.env.example
+
+# Dependencies and build output
+node_modules/
+.next/
+dist/
+
+# Local data and logs
+backend/uploads/
+**/state/
+**/*.log
+**/*.err
+recordings/
+*.xlsx

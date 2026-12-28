@@ -1,0 +1,96 @@
+# Render Blueprint: the whole FOREAI test deployment on the FREE plan.
+#   Render dashboard -> New -> Blueprint -> pick this repo.  Steps and caveats: DEPLOY.md
+# Service names decide the URLs (https://<name>.onrender.com). If a name is taken Render adds a suffix:
+# then fix FRONTEND_URL / ADMIN_PANEL_URL / BACKEND_URL below to match and redeploy.
+
+databases:
+  - name: foreai-db
+    plan: free
+    databaseName: foreai
+    user: foreai
+
+services:
+  # ---------- API (NestJS) ----------
+  - type: web
+    name: foreai-api
+    runtime: node
+    plan: free
+    rootDir: backend
+    buildCommand: npm ci --include=dev && npm run build
+    # Migrations, then lookups (counties + sources only: no example listings), then the server.
+    startCommand: npx prisma migrate deploy && node dist/seed/seed.js --no-examples && node dist/main
+    healthCheckPath: /api/v1/health
+    envVars:
+      - key: NODE_VERSION
+        value: 22
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: foreai-db
+          property: connectionString
+      - key: JWT_ACCESS_SECRET
+        generateValue: true
+      - key: JWT_REFRESH_SECRET
+        generateValue: true
+      - key: FRONTEND_URL
+        value: https://foreai-web.onrender.com
+      - key: ADMIN_PANEL_URL
+        value: https://foreai-admin.onrender.com
+      - key: COOKIE_SAMESITE
+        value: lax
+      # Admin sign-in for the staff panel. You type these in the Render dashboard (never in this file).
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: ADMIN_NAME
+        value: Admin
+      # Email: left empty = emails are printed in the service log, nothing is sent. Fill in to send real mail.
+      - key: SMTP_HOST
+        value: ""
+      - key: SMTP_PORT
+        value: 587
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASS
+        sync: false
+      - key: MAIL_FROM
+        value: FOREAI <no-reply@foreai.test>
+      # AI features (optional: without a key the search box falls back to simple word matching).
+      - key: DEEPSEEK_API_KEY
+        sync: false
+      # Files are saved on the instance's disk, which the free plan WIPES on every restart and deploy.
+      - key: UPLOAD_DIR
+        value: /tmp/uploads
+      # Lets an outside timer start the daily Pioneer import (free plan has no cron). See DEPLOY.md.
+      - key: SYNC_TOKEN
+        generateValue: true
+
+  # ---------- Public website (Next.js) ----------
+  - type: web
+    name: foreai-web
+    runtime: node
+    plan: free
+    rootDir: frontend
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
+    envVars:
+      - key: NODE_VERSION
+        value: 22
+      - key: BACKEND_URL
+        value: https://foreai-api.onrender.com
+
+  # ---------- Admin panel (Next.js) ----------
+  - type: web
+    name: foreai-admin
+    runtime: node
+    plan: free
+    rootDir: admin
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npx next start -p $PORT
+    envVars:
+      - key: NODE_VERSION
+        value: 22
+      - key: BACKEND_URL
+        value: https://foreai-api.onrender.com

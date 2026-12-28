@@ -1,0 +1,581 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+/// Public-site customers. Separate from Staff: different cookies and token keys, no admin access.
+model User {
+  id               String         @id @default(cuid())
+  name             String
+  email            String         @unique
+  /// Null for accounts created through Google that never set a password.
+  passwordHash     String?
+  googleId         String?        @unique
+  /// Email ownership confirmed (signup code, password reset or Google).
+  verified         Boolean        @default(false)
+  otpHash          String?
+  /// What the pending code is for: "verify" (signup) or "reset" (forgot password).
+  otpPurpose       String?
+  otpExpiresAt     DateTime?
+  otpAttempts      Int            @default(0)
+  /// Last "resend code" request; resends are limited to one per minute.
+  otpResentAt      DateTime?
+  lastLoginAt      DateTime?
+  /// "A property you saved has sold" emails. The customer can switch this off on their profile.
+  emailAlerts      Boolean        @default(true)
+  /// Set while the account is suspended: sign-in and live sessions are refused.
+  suspendedAt      DateTime?
+  suspendedReason  String?
+  suspendedById    String?
+  suspendedBy      Staff?         @relation("UserSuspendedBy", fields: [suspendedById], references: [id])
+  /// Soft delete: the row stays for the audit trail, but the email is freed and sign-in is impossible.
+  deletedAt        DateTime?
+  /// Stripe customer created at the first checkout; reused for every later purchase.
+  stripeCustomerId String?        @unique
+  subscriptions    Subscription[]
+  aiUsage          AiUsage[]
+  collections      Collection[]
+  savedNotices     SavedListingNotice[]
+  conversations    ChatConversation[]
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+
+  @@index([deletedAt, createdAt])
+}
+
+/// Panel staff. The admin signs in with ADMIN_EMAIL / ADMIN_PASSWORD from .env and also has a row here
+/// (id "admin", role admin) so listings and the audit log can point at them. Spec "users" = this table.
+model Staff {
+  id           String    @id @default(cuid())
+  name         String
+  email        String    @unique
+  passwordHash String
+  /// admin (the .env account only), editor (create/edit), reviewer (create/edit/publish).
+  role         StaffRole @default(editor)
+  /// Set after the first successful OTP check; later logins skip the OTP.
+  verified     Boolean   @default(false)
+  otpHash      String?
+  otpExpiresAt DateTime?
+  otpAttempts  Int       @default(0)
+  /// Last "resend code" request; resends are limited to one per minute.
+  otpResentAt  DateTime?
+  /// Removed staff keep their row because listings and the audit log reference them.
+  removedAt    DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  capturedListings  Listing[]      @relation("ListingCapturedBy")
+  publishedListings Listing[]      @relation("ListingPublishedBy")
+  documents         Document[]
+  listingEvents     ListingEvent[]
+  auditLogs         AuditLog[]
+  suspendedUsers    User[]         @relation("UserSuspendedBy")
+}
+
+// ---------------------------------------------------------------------------
+// Listings (FOREAI Admin Panel Data Spec v1.0, Appendix A).
+// Prisma can't express CHECK constraints or partial unique indexes; those live as raw SQL in
+// migrations/*_listings_schema. When generating future migrations, delete any DROP INDEX lines
+// Prisma adds for properties_parcel_uq or one_open_auction_per_property.
+// ---------------------------------------------------------------------------
+
+enum StaffRole {
+  admin
+  editor
+  reviewer
+
+  @@map("user_role")
+}
+
+enum ListingType {
+  defaulted_auction
+  foreclosure
+  open_for_sale
+
+  @@map("listing_type")
+}
+
+enum SaleType {
+  trustee_sale
+  sheriff_sale
+  tax_deed
+  reo
+  online_auction
+  open_market
+
+  @@map("sale_type")
+}
+
+enum ListingStatus {
+  active
+  on_hold
+  under_offer
+  sold
+  withdrawn
+
+  @@map("listing_status")
+}
+
+enum AuctionFormat {
+  in_person
+  online
+  not_applicable
+
+  @@map("auction_format")
+}
+
+enum PropertyType {
+  single_family
+  condo_townhome
+  multi_family
+  manufactured
+  land
+  commercial
+  other
+
+  @@map("property_type")
+}
+
+enum Occupancy {
+  occupied
+  vacant
+  unknown
+
+  @@map("occupancy")
+}
+
+enum PartyRole {
+  borrower
+  lender
+  trustee
+  plaintiff
+  defendant
+  attorney
+  listing_agent
+
+  @@map("party_role")
+}
+
+enum DocumentType {
+  notice_of_default
+  notice_of_trustee_sale
+  sheriff_notice
+  court_document
+  tax_deed_list
+  trustees_deed
+  listing_sheet
+  other
+
+  @@map("document_type")
+}
+
+enum SourceRole {
+  listing_source
+  enrichment
+  partner_only
+  paid_future
+
+  @@map("source_role")
+}
+
+/// Idaho's 44 counties (Appendix C). default_tz is America/Boise or America/Los_Angeles.
+model County {
+  id         Int        @id @default(autoincrement()) @db.SmallInt
+  name       String     @unique
+  defaultTz  String     @map("default_tz")
+  isMvp      Boolean    @default(false) @map("is_mvp")
+  properties Property[]
+
+  @@map("counties")
+}
+
+/// The catalog of data sources staff copy from (Appendix B).
+model Source {
+  id               String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name             String     @unique
+  website          String
+  category         String
+  role             SourceRole
+  feedsListingType String?    @map("feeds_listing_type")
+  accessMethod     String?    @map("access_method")
+  priority         Int?       @db.SmallInt
+  mvp              String?
+  notes            String?
+  createdAt        DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime   @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  listings         Listing[]
+
+  @@map("sources")
+}
+
+/// The physical property (one row per real-world parcel).
+model Property {
+  id                String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  addressStreet     String?       @map("address_street")
+  city              String?
+  state             String        @default("ID") @db.Char(2)
+  zip               String?       @db.VarChar(10)
+  countyId          Int           @map("county_id") @db.SmallInt
+  county            County        @relation(fields: [countyId], references: [id])
+  parcelNumber      String?       @map("parcel_number")
+  legalDescription  String?       @map("legal_description")
+  latitude          Decimal?      @db.Decimal(9, 6)
+  longitude         Decimal?      @db.Decimal(9, 6)
+  /// Set by the app on save (lowercased, punctuation stripped, suffixes normalized). Used for de-dup.
+  normalizedAddress String        @default("") @map("normalized_address")
+  propertyType      PropertyType? @map("property_type")
+  beds              Decimal?      @db.Decimal(3, 1)
+  baths             Decimal?      @db.Decimal(3, 1)
+  sqft              Int?
+  lotAcres          Decimal?      @map("lot_acres") @db.Decimal(10, 3)
+  yearBuilt         Int?          @map("year_built") @db.SmallInt
+  assessedValue     Decimal?      @map("assessed_value") @db.Decimal(14, 2)
+  assessedYear      Int?          @map("assessed_year") @db.SmallInt
+  /// Admin-only. Never exposed publicly.
+  ownerOfRecord     String?       @map("owner_of_record")
+  occupancy         Occupancy     @default(unknown)
+  description       String?
+  deletedAt         DateTime?     @map("deleted_at") @db.Timestamptz(6)
+  createdAt         DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime      @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  listings          Listing[]
+  photos            Photo[]
+
+  @@index([normalizedAddress(ops: raw("gin_trgm_ops"))], map: "properties_addr_trgm", type: Gin)
+  @@map("properties")
+}
+
+/// One sale event or offering of a property.
+model Listing {
+  id                    String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  propertyId            String         @map("property_id") @db.Uuid
+  property              Property       @relation(fields: [propertyId], references: [id])
+  listingType           ListingType    @map("listing_type")
+  saleType              SaleType       @map("sale_type")
+  status                ListingStatus  @default(active)
+  sourceStatusRaw       String?        @map("source_status_raw")
+  saleDate              DateTime?      @map("sale_date") @db.Date
+  /// Local wall-clock time in sale_tz.
+  saleTime              DateTime?      @map("sale_time") @db.Time(6)
+  saleTz                String?        @map("sale_tz")
+  saleLocation          String?        @map("sale_location")
+  auctionFormat         AuctionFormat  @default(not_applicable) @map("auction_format")
+  /// NULL when the source says N/A or TBD. Never 0 for unknown.
+  openingBid            Decimal?       @map("opening_bid") @db.Decimal(14, 2)
+  openingBidNote        String?        @map("opening_bid_note")
+  listPrice             Decimal?       @map("list_price") @db.Decimal(14, 2)
+  reservePrice          Decimal?       @map("reserve_price") @db.Decimal(14, 2)
+  buyerPremium          String?        @map("buyer_premium")
+  paymentTerms          String?        @map("payment_terms")
+  financingAvailable    Boolean?       @map("financing_available")
+  redemptionPeriod      String?        @map("redemption_period")
+  finalSalePrice        Decimal?       @map("final_sale_price") @db.Decimal(14, 2)
+  fileNumber            String?        @map("file_number")
+  caseNumber            String?        @map("case_number")
+  sheriffCaseNumber     String?        @map("sheriff_case_number")
+  court                 String?
+  deedOfTrustDate       DateTime?      @map("deed_of_trust_date") @db.Date
+  deedOfTrustInstrument String?        @map("deed_of_trust_instrument")
+  nodRecordedDate       DateTime?      @map("nod_recorded_date") @db.Date
+  nodInstrument         String?        @map("nod_instrument")
+  amountOwing           Decimal?       @map("amount_owing") @db.Decimal(14, 2)
+  amountOwingAsOf       DateTime?      @map("amount_owing_as_of") @db.Date
+  judgmentAmount        Decimal?       @map("judgment_amount") @db.Decimal(14, 2)
+  defaultReason         String?        @map("default_reason")
+  loanType              String?        @map("loan_type")
+  contactName           String?        @map("contact_name")
+  contactPhone          String?        @map("contact_phone")
+  contactEmail          String?        @map("contact_email")
+  sourceId              String         @map("source_id") @db.Uuid
+  source                Source         @relation(fields: [sourceId], references: [id])
+  sourceUrl             String         @map("source_url")
+  sourceRef             String?        @map("source_ref")
+  capturedAt            DateTime       @default(now()) @map("captured_at") @db.Timestamptz(6)
+  capturedById          String         @map("captured_by")
+  capturedBy            Staff          @relation("ListingCapturedBy", fields: [capturedById], references: [id])
+  lastVerifiedAt        DateTime       @default(now()) @map("last_verified_at") @db.Timestamptz(6)
+  published             Boolean        @default(false)
+  publishedAt           DateTime?      @map("published_at") @db.Timestamptz(6)
+  publishedById         String?        @map("published_by")
+  publishedBy           Staff?         @relation("ListingPublishedBy", fields: [publishedById], references: [id])
+  /// Admin-only.
+  internalNotes         String?        @map("internal_notes")
+  deletedAt             DateTime?      @map("deleted_at") @db.Timestamptz(6)
+  createdAt             DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime       @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  parties               Party[]
+  documents             Document[]
+  events                ListingEvent[]
+  savedIn               SavedListing[]
+
+  @@index([saleDate], map: "listings_sale_date")
+  @@index([status, published], map: "listings_status")
+  savedNotices SavedListingNotice[]
+  @@map("listings")
+}
+
+model Party {
+  id        String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  listingId String    @map("listing_id") @db.Uuid
+  listing   Listing   @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  role      PartyRole
+  name      String
+  /// False for borrower/defendant by default; never returned by the public API when false.
+  isPublic  Boolean   @default(false) @map("is_public")
+
+  @@map("parties")
+}
+
+model Document {
+  id               String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  listingId        String       @map("listing_id") @db.Uuid
+  listing          Listing      @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  type             DocumentType
+  storageKey       String       @map("storage_key")
+  filename         String
+  mime             String
+  sizeBytes        Int          @map("size_bytes")
+  recordedDate     DateTime?    @map("recorded_date") @db.Date
+  instrumentNumber String?      @map("instrument_number")
+  /// Filled by background text extraction; used for AI retrieval.
+  extractedText    String?      @map("extracted_text")
+  isPublic         Boolean      @default(true) @map("is_public")
+  uploadedById     String?      @map("uploaded_by")
+  uploadedBy       Staff?       @relation(fields: [uploadedById], references: [id])
+  createdAt        DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@map("documents")
+}
+
+model Photo {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  propertyId String   @map("property_id") @db.Uuid
+  property   Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  storageKey String   @map("storage_key")
+  sortOrder  Int      @default(0) @map("sort_order")
+  caption    String?
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@map("photos")
+}
+
+/// Append-only history of status, sale date/time and price changes.
+model ListingEvent {
+  id          BigInt   @id @default(autoincrement())
+  listingId   String   @map("listing_id") @db.Uuid
+  listing     Listing  @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  field       String
+  oldValue    String?  @map("old_value")
+  newValue    String?  @map("new_value")
+  note        String?
+  changedById String?  @map("changed_by")
+  changedBy   Staff?   @relation(fields: [changedById], references: [id])
+  changedAt   DateTime @default(now()) @map("changed_at") @db.Timestamptz(6)
+
+  @@map("listing_events")
+}
+
+/// Every create / update / publish / unpublish / delete.
+model AuditLog {
+  id        BigInt   @id @default(autoincrement())
+  userId    String?  @map("user_id")
+  user      Staff?   @relation(fields: [userId], references: [id])
+  action    String
+  entity    String
+  /// Text rather than uuid (spec) because staff ids are text.
+  entityId  String   @map("entity_id")
+  diff      Json?
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@map("audit_log")
+}
+
+// ---------------------------------------------------------------------------
+// Subscription plans. The admin defines these freely; "active" plans are what the public site will list.
+// ---------------------------------------------------------------------------
+
+enum PlanInterval {
+  month
+  quarter
+  year
+  one_time
+
+  @@map("plan_interval")
+}
+
+enum PlanStatus {
+  /// Being worked on, not shown publicly.
+  draft
+  /// Shown on the public website.
+  active
+  /// Hidden from new customers; kept for the record.
+  archived
+
+  @@map("plan_status")
+}
+
+model Plan {
+  id                 String         @id @default(cuid())
+  name               String
+  /// URL-safe handle the public site links to, e.g. "pro-monthly".
+  slug               String         @unique
+  /// One-line pitch shown under the name.
+  tagline            String?
+  /// Price in minor units (cents) so there's no float rounding. 0 = free.
+  priceAmount        Int            @map("price_amount")
+  currency           String         @default("USD") @db.VarChar(3)
+  interval           PlanInterval   @default(month)
+  trialDays          Int            @default(0) @map("trial_days")
+  /// Bullet list shown on the plan card (string[]).
+  features           Json           @default("[]")
+  /// Ribbon text such as "Most popular"; empty = no ribbon.
+  badge              String?
+  ctaLabel           String?        @map("cta_label")
+  status             PlanStatus     @default(draft)
+  /// Lowest first on the public site.
+  sortOrder          Int            @default(0) @map("sort_order")
+  /// Stripe objects, created on first checkout. A Stripe price is immutable, so when the amount, currency or
+  /// interval changes a new price is made and `stripePriceKey` records what the current one was built from.
+  /// AI assistant messages a subscriber gets per billing period. Null = unlimited.
+  /// AI tokens (input + output) per billing period. Null = unlimited. Either limit being reached blocks the assistant.
+  aiTokensPerMonth   Int?           @map("ai_tokens_per_month")
+  aiMessagesPerMonth Int?           @map("ai_messages_per_month")
+  stripeProductId    String?        @map("stripe_product_id")
+  stripePriceId      String?        @map("stripe_price_id")
+  stripePriceKey     String?        @map("stripe_price_key")
+  subscriptions      Subscription[]
+  createdAt          DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([status, sortOrder])
+  @@map("plans")
+}
+
+/// A customer's purchase of a plan: a Stripe subscription, or a one-time payment (no stripeSubscriptionId).
+model Subscription {
+  id                   String    @id @default(cuid())
+  userId               String    @map("user_id")
+  user                 User      @relation(fields: [userId], references: [id])
+  planId               String    @map("plan_id")
+  plan                 Plan      @relation(fields: [planId], references: [id])
+  stripeSubscriptionId String?   @unique @map("stripe_subscription_id")
+  /// Checkout session that created it; makes the success-page confirm and the webhook idempotent.
+  stripeSessionId      String?   @unique @map("stripe_session_id")
+  /// Stripe's status: trialing, active, past_due, canceled, unpaid, incomplete ... ("paid" for one-time plans).
+  status               String
+  currentPeriodStart   DateTime? @map("current_period_start") @db.Timestamptz(6)
+  currentPeriodEnd     DateTime? @map("current_period_end") @db.Timestamptz(6)
+  cancelAtPeriodEnd    Boolean   @default(false) @map("cancel_at_period_end")
+  createdAt            DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([userId, status])
+  @@map("subscriptions")
+}
+
+/// One row per AI assistant message. Customers are limited by the row count; tokens are kept to see real cost.
+model AiUsage {
+  id           String   @id @default(cuid())
+  userId       String   @map("user_id")
+  user         User     @relation(fields: [userId], references: [id])
+  inputTokens  Int      @default(0) @map("input_tokens")
+  outputTokens Int      @default(0) @map("output_tokens")
+  /// Plan the customer was on when they sent it (null = free allowance), kept even if the plan is renamed later.
+  planName     String?  @map("plan_name")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([userId, createdAt])
+  @@map("ai_usage")
+}
+
+/// Small key/value store for admin-editable settings (e.g. the free AI allowance).
+model AppSetting {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("app_settings")
+}
+
+// ---------------------------------------------------------------------------
+// Listings saved by customers, grouped into collections.
+// ---------------------------------------------------------------------------
+
+/// A customer's folder of saved listings. Everyone has one default collection, created on first use.
+model Collection {
+  id        String         @id @default(cuid())
+  userId    String         @map("user_id")
+  user      User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name      String
+  isDefault Boolean        @default(false) @map("is_default")
+  createdAt DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
+  items     SavedListing[]
+
+  @@unique([userId, name])
+  @@map("collections")
+}
+
+model SavedListing {
+  collectionId String     @map("collection_id")
+  collection   Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  listingId    String     @map("listing_id") @db.Uuid
+  listing      Listing    @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  createdAt    DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@id([collectionId, listingId])
+  @@index([listingId])
+  @@map("saved_listings")
+}
+
+/// One row per "this saved listing changed to <status>" email, so nobody is told twice.
+/// Rows made when the table was added (backfill) were never emailed.
+model SavedListingNotice {
+  userId    String   @map("user_id")
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  listingId String   @map("listing_id") @db.Uuid
+  listing   Listing  @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  status    String
+  sentAt    DateTime @default(now()) @map("sent_at") @db.Timestamptz(6)
+
+  @@id([userId, listingId, status])
+  @@index([listingId])
+  @@map("saved_listing_notices")
+}
+
+// ---------------------------------------------------------------------------
+// AI assistant chat history.
+// ---------------------------------------------------------------------------
+
+model ChatConversation {
+  id        String        @id @default(cuid())
+  userId    String        @map("user_id")
+  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// The first question, shortened.
+  title     String
+  createdAt DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+  messages  ChatMessage[]
+
+  @@index([userId, updatedAt])
+  @@map("chat_conversations")
+}
+
+model ChatMessage {
+  id             String           @id @default(cuid())
+  conversationId String           @map("conversation_id")
+  conversation   ChatConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  /// "user" or "assistant".
+  role           String
+  content        String
+  /// Assistant messages only: the listings shown with the reply and the search behind them.
+  data           Json?
+  createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([conversationId, createdAt])
+  @@map("chat_messages")
+}
