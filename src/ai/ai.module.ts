@@ -5,13 +5,12 @@ import { PublicModule } from '../public/public.module';
 import { AiAskService } from './ai-ask.service';
 import { AiChatService } from './ai-chat.service';
 import { AiLimitsService } from './ai-limits.service';
-import { AiSearchService } from './ai-search.service';
 import { AiController } from './ai.controller';
 import { DeepseekService } from './deepseek.service';
 
 @Module({
   imports: [AccountModule, AssistantModule, PublicModule],
   controllers: [AiController],
-  providers: [DeepseekService, AiLimitsService, AiSearchService, AiAskService, AiChatService],
+  providers: [DeepseekService, AiLimitsService, AiAskService, AiChatService],
 })
 export class AiModule {}

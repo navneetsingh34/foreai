@@ -14,26 +14,8 @@ function limit(name: string, fallback: number) {
  */
 @Injectable()
 export class AiLimitsService {
-  private searchDay = '';
-  private searchTotal = 0;
-  private perVisitor = new Map<string, number>();
   private askDay = '';
   private asked = 0;
-
-  /** One AI search: a cap for the whole site and one per visitor. */
-  search(date: string, visitor: string) {
-    if (date !== this.searchDay) {
-      this.searchDay = date;
-      this.searchTotal = 0;
-      this.perVisitor = new Map();
-    }
-    const mine = this.perVisitor.get(visitor) ?? 0;
-    if (this.searchTotal >= limit('AI_SEARCH_DAILY_LIMIT', 2000) || mine >= limit('AI_SEARCH_VISITOR_LIMIT', 100)) {
-      throw new ServiceUnavailableException('AI search limit reached for today');
-    }
-    this.searchTotal += 1;
-    this.perVisitor.set(visitor, mine + 1);
-  }
 
   /** One property question or chat message, for the whole site. */
   ask(date: string) {
