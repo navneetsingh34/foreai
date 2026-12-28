@@ -1,0 +1,40 @@
+# Starts the Pioneer sync every night at 02:00 Boise time (the free Render plan has no cron).
+# Needs one repository secret: PIONEER_TRIGGER_TOKEN (the TRIGGER_TOKEN of the foreai-pioneer-sync service).
+name: Daily Pioneer sync
+
+on:
+  schedule:
+    # GitHub cron is UTC. 02:00 in Boise is 09:00 UTC in winter and 08:00 UTC in summer,
+    # so both are listed and the first step lets only the one that lands on 02:00 Boise continue.
+    - cron: "0 8 * * *"
+    - cron: "0 9 * * *"
+  workflow_dispatch: {} # "Run workflow" button, for a manual run from GitHub
+
+jobs:
+  trigger:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Is it 02:00 in Boise?
+        id: gate
+        run: |
+          HOUR=$(TZ=America/Boise date +%H)
+          echo "Boise hour: $HOUR"
+          if [ "${{ github.event_name }}" = "schedule" ] && [ "$HOUR" != "02" ]; then
+            echo "Not 02:00 in Boise, skipping."
+            echo "go=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "go=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Start the sync
+        if: steps.gate.outputs.go == 'true'
+        env:
+          TOKEN: ${{ secrets.PIONEER_TRIGGER_TOKEN }}
+        run: |
+          # The free services sleep; the first request wakes the sync service, so allow time and retry.
+          curl --fail-with-body --silent --show-error --max-time 150 \
+            --retry 4 --retry-delay 20 --retry-all-errors \
+            -X POST -H "x-trigger-token: $TOKEN" \
+            https://foreai-ec71.onrender.com/run
+          echo
