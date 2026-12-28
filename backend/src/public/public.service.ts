@@ -244,13 +244,13 @@ export class PublicService {
     if (!photo) throw new NotFoundException('Photo not found');
     const ext = photo.storageKey.split('.').pop();
     const mime = ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg';
-    return { stream: this.storage.stream(photo.storageKey), mime };
+    return { stream: await this.storage.stream(photo.storageKey), mime };
   }
 
   async documentFile(id: string) {
     const doc = await this.prisma.document.findFirst({ where: { id, isPublic: true, listing: viewableListing } });
     if (!doc) throw new NotFoundException('Document not found');
-    return { stream: this.storage.stream(doc.storageKey), mime: doc.mime, filename: doc.filename };
+    return { stream: await this.storage.stream(doc.storageKey), mime: doc.mime, filename: doc.filename };
   }
 }
 
