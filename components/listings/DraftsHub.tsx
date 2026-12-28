@@ -1,19 +1,21 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { listingsApi, type SourceRow } from "@/lib/listings";
 import { PanelLoader } from "../ui/PanelLoader";
 import { ArrowRight } from "../ui/Icons";
 import { ListingsList } from "./ListingsList";
+import { SyncPanel } from "./SyncPanel";
 
 /** Drafts section, level 1: one card per website with the drafts it brought in that nobody has approved yet. */
 export function DraftsHub() {
   const [sources, setSources] = useState<SourceRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
+  const load = useCallback(() => {
     listingsApi.sources().then((r) => setSources(r.sources)).catch((e: Error) => setError(e.message));
   }, []);
+  useEffect(() => { load(); }, [load]);
 
   if (error) return <p className="text-sm text-terracotta">{error}</p>;
   if (!sources) return <PanelLoader />;
@@ -26,6 +28,7 @@ export function DraftsHub() {
       <p className="max-w-2xl text-sm text-muted">
         Listings found by the daily sync wait here, grouped by the website they came from. Nothing appears on the public site until you publish it.
       </p>
+      <SyncPanel onFinished={load} />
       {withDrafts.length === 0 ? (
         <div className="mt-8 border border-dashed border-ink/40 bg-paper/50 px-8 py-14">
           <p className="display text-3xl">No drafts waiting.</p>
