@@ -1,4 +1,6 @@
 import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
+import { AskService } from '../assistant/ask.service';
+import { AssistantService } from '../assistant/assistant.service';
 import { AiLimitsService, today } from './ai-limits.service';
 import { DeepseekService } from './deepseek.service';
 import { cleanResult, type AiSearchResult } from './filters';
@@ -18,9 +20,12 @@ export class AiSearchService {
   constructor(
     private readonly model: DeepseekService,
     private readonly limits: AiLimitsService,
+    private readonly assistant: AssistantService,
+    private readonly asks: AskService,
   ) {}
 
-  async search(sentence: string, visitor: string): Promise<AiSearchResult> {
+  /** `userId` is the signed-in customer: each search that reaches the AI counts as one message of their allowance. */
+  async search(sentence: string, userId: string): Promise<AiSearchResult> {
     if (!this.model.isConfigured()) throw new ServiceUnavailableException('AI search is not set up');
 
     const date = today();
@@ -29,17 +34,21 @@ export class AiSearchService {
     const cached = this.cache.get(key);
     if (cached) return cached;
 
-    this.limits.search(date, visitor);
+    this.limits.search(date, userId);
+    // 402 when this customer's allowance is spent. Repeated sentences (cache hits above) are free.
+    const { recordId } = await this.assistant.consume(userId);
     try {
       const reply = await this.model.askModel(SYSTEM_PROMPT, userMessage(text, date));
       const result = cleanResult(reply.json);
       // Counts and filters only: the sentence itself may contain something personal.
       this.logger.log(`search: ${reply.inputTokens}+${reply.outputTokens} tokens, filters ${JSON.stringify(result.filters)}`);
+      await this.asks.finish(recordId, { input: reply.inputTokens, output: reply.outputTokens });
       this.cache.set(key, result);
       if (this.cache.size > CACHE_SIZE) this.cache.delete(this.cache.keys().next().value!);
       return result;
     } catch (err) {
       this.logger.warn(`AI search failed: ${err instanceof Error ? err.message : String(err)}`);
+      await this.asks.finish(recordId, null).catch(() => undefined); // a search that failed isn't counted
       throw new ServiceUnavailableException('AI search is unavailable');
     }
   }

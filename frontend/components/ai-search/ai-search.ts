@@ -1,6 +1,6 @@
 // AI search: turns a sentence into listings page parameters, and describes those parameters back to the visitor.
 
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import { formatDate, formatUSD, LISTING_TYPE_LABELS, PROPERTY_TYPE_LABELS, SALE_TYPE_LABELS, type ListingSearch, type ListingType, type SaleType } from "@/lib/listings";
 import { parseSearch } from "@/lib/parse-search";
 
@@ -12,17 +12,21 @@ export async function aiSearchUrl(text: string) {
   let params: Record<string, string>;
   let ignored: string[] = [];
   let basic = false;
+  let why = "";
   try {
     const r = await api<{ filters: Record<string, string>; ignored: string[] }>("/ai-search", { method: "POST", body: JSON.stringify({ text }) });
     params = r.filters;
     ignored = r.ignored;
-  } catch {
+  } catch (e) {
     params = parseSearch(text).params;
     basic = true;
+    // 401: not signed in; 402: this month's free messages are used up. Either way the word search still answers.
+    if (e instanceof ApiError && (e.status === 401 || e.status === 402)) why = e.status === 401 ? "signin" : "limit";
   }
   const qs = new URLSearchParams({ ...params, ai: text });
   if (ignored.length) qs.set("skip", ignored.join(","));
   if (basic) qs.set("basic", "1");
+  if (why) qs.set("why", why);
   // Nothing to filter by (a sort order alone doesn't count): the page says so and offers examples.
   if (Object.keys(params).every((k) => k === "sort")) qs.set("none", "1");
   return `/listings?${qs}#results`;

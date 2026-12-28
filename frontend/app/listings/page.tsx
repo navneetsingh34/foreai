@@ -37,7 +37,7 @@ export default async function ListingsPage({ searchParams }: { searchParams: Pro
         <div className="mt-8">
           <AiSearchBox key={ai} initial={ai} />
         </div>
-        {ai && <UnderstoodAs search={search} ai={ai} skip={skip} none={sp.none === "1"} />}
+        {ai && <UnderstoodAs search={search} ai={ai} skip={skip} none={sp.none === "1"} why={typeof sp.why === "string" ? sp.why : ""} />}
         <p className="label my-4 text-center text-muted">or search and filter</p>
 
         {/* Searching and applying filters land here (#results); the sticky header is about 73px tall. */}
