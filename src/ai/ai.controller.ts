@@ -27,8 +27,8 @@ class ChatDto {
 const PER_MINUTE = { default: { limit: 10, ttl: 60_000 } };
 
 /**
- * The AI features. Search is open to everyone; property questions and chat need a signed-in customer and are
- * counted against their plan. @Public() skips the staff guard; AccountAuthGuard checks the customer.
+ * The AI features. Search, property questions and chat all need a signed-in customer and are counted against
+ * their plan (visitors without an account get the website's basic word search instead). @Public() skips the staff guard; AccountAuthGuard checks the customer.
  */
 @Public()
 @Controller()
@@ -40,10 +40,11 @@ export class AiController {
   ) {}
 
   @Throttle(PER_MINUTE)
+  @UseGuards(AccountAuthGuard)
   @Post('ai-search')
   @HttpCode(HttpStatus.OK)
-  aiSearch(@Body() dto: SearchDto, @Req() req: Request) {
-    return this.search.search(dto.text, req.ip ?? 'unknown');
+  aiSearch(@CurrentAccount() account: Account, @Body() dto: SearchDto) {
+    return this.search.search(dto.text, account.id);
   }
 
   @Throttle(PER_MINUTE)
