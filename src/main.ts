@@ -22,7 +22,10 @@ async function bootstrap() {
 
   const app = await NestFactory.create(AppModule, { rawBody: true }); // rawBody: Stripe webhook signatures
 
-  app.getHttpAdapter().getInstance().set('trust proxy', 1);
+  // How many proxies sit in front of the API. Behind Vercel (which forwards the visitor's address) and Render's own
+  // load balancer that is 2; with 1 every visitor would look like the same address and share one rate limit.
+  const proxyHops = parseInt(process.env.TRUST_PROXY_HOPS ?? '', 10);
+  app.getHttpAdapter().getInstance().set('trust proxy', Number.isFinite(proxyHops) && proxyHops >= 0 ? proxyHops : 1);
   app.use(cookieParser());
   app.use(helmet());
 
