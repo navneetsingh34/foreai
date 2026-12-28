@@ -1,0 +1,119 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    background: #f5f1ea;
+  }
+  body {
+    @apply bg-cream font-sans text-ink antialiased;
+    font-feature-settings: "ss01", "cv11";
+  }
+  ::selection {
+    background: #c2502e;
+    color: #f5f1ea;
+  }
+}
+
+@layer components {
+  /* Small uppercase editorial label */
+  .label {
+    @apply font-sans text-[11px] font-semibold uppercase tracking-label;
+  }
+  .display {
+    @apply font-display font-light tracking-[-0.02em];
+    font-optical-sizing: auto;
+  }
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-sm px-5 py-3 text-sm font-medium transition-colors;
+  }
+  .btn-ink {
+    @apply btn bg-ink text-cream hover:bg-terracotta;
+  }
+  .btn-accent {
+    @apply btn bg-terracotta text-cream hover:bg-terracotta-dark;
+  }
+  .btn-line {
+    @apply btn border border-ink text-ink hover:bg-ink hover:text-cream;
+  }
+  .field {
+    @apply w-full rounded-none border-0 border-b border-ink/40 bg-transparent px-0 py-2.5 text-[15px] text-ink placeholder:text-muted/70 focus:border-terracotta focus:outline-none focus:ring-0;
+  }
+  .img-fill {
+    @apply h-full w-full bg-paper object-cover;
+  }
+}
+
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
+}
+.scrollbar-none {
+  scrollbar-width: none;
+}
+
+/* ---------- Themed scrollbars ---------- */
+/* Chrome, Edge, Safari: slim, square, ink thumb on cream that warms to terracotta. */
+::-webkit-scrollbar {
+  width: 11px;
+  height: 11px;
+}
+::-webkit-scrollbar-track {
+  background: #f5f1ea;
+  border-left: 1px solid rgba(20, 18, 16, 0.12);
+}
+::-webkit-scrollbar-thumb {
+  background: #141210;
+  border: 3px solid #f5f1ea;
+  border-radius: 0;
+  min-height: 48px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #c2502e;
+}
+::-webkit-scrollbar-thumb:active {
+  background: #9e3e21;
+}
+::-webkit-scrollbar-corner {
+  background: #f5f1ea;
+}
+/* Firefox only supports colours + "thin" (Chrome would ignore the rules above if this applied there too). */
+@supports (-moz-appearance: none) {
+  html {
+    scrollbar-color: #141210 #f5f1ea;
+    scrollbar-width: thin;
+  }
+}
+
+/* Publish checklist → field: brief terracotta highlight on the field it jumped to. */
+.jump-flash {
+  animation: jump-flash 1.6s ease-out;
+}
+@keyframes jump-flash {
+  0%,
+  35% {
+    outline: 2px solid #c2502e;
+    outline-offset: 6px;
+    background-color: rgba(194, 80, 46, 0.07);
+  }
+  100% {
+    outline: 2px solid transparent;
+    outline-offset: 6px;
+    background-color: transparent;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .jump-flash { animation-duration: 0.01s; }
+}
+
+/* ---------- Number inputs ---------- */
+/* Native spinners can't be themed; BoxInput draws its own stepper instead. */
+input[type="number"] {
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
