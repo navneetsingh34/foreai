@@ -1,5 +1,12 @@
 # pioneer-sync
 
+> **v2 (standalone):** this folder no longer loads the backend. It reads the calendar and sends the sales to the backend's
+> `/api/v1/internal/import/pioneer` over HTTPS (shared `IMPORT_TOKEN`), so it can be deployed on its own (`npm start` runs a small
+> web service; an outside timer calls `POST /run`). Local use needs the backend running and `pioneer-sync/.env`
+> (`BACKEND_URL`, `IMPORT_TOKEN`; see `.env.example`). See `RENDER.md` and `../DEPLOY.md`. Older sections below that mention loading
+> `backend/dist` describe v1.
+
+
 Keeps FOREAI up to date with the **Pioneer Lender Trustee Services foreclosure calendar**
 (https://pioneerlts.com/foreclosure-calendar/), a trustee's own list of upcoming Idaho sales.
 This folder is separate from the backend on purpose; it only reads the backend's compiled code.

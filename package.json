@@ -1,9 +1,11 @@
 {
-  "name": "pioneer-sync",
-  "version": "1.0.0",
+  "name": "foreai-pioneer-sync",
+  "version": "2.0.0",
   "private": true,
-  "description": "Daily import of the Pioneer Lender Trustee Services foreclosure calendar into FOREAI as draft listings.",
+  "description": "Daily import of the Pioneer foreclosure calendar into FOREAI (talks to the backend over HTTPS)",
+  "engines": { "node": ">=20" },
   "scripts": {
+    "start": "node src/server.js",
     "fetch": "node src/cli-fetch.js",
     "sync:dry": "node src/sync.js --dry-run",
     "sync": "node src/sync.js"
