@@ -441,3 +441,13 @@ export type SourceRow = SourceInput & { id: string; listingCount: number; draftC
 
 export const formatBytes = (n: number) =>
   n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`;
+
+// ---------- Pioneer sync (started from the Drafts page) ----------
+
+export type SyncRun = { startedAt: string; finishedAt?: string; ok: boolean; created?: number; updated?: number; unchanged?: number; gone?: number; failed?: unknown[]; error?: string; dryRun?: boolean };
+export type SyncStatus = { configured: boolean; running?: boolean; last?: SyncRun | null; log?: string[] };
+
+export const syncApi = {
+  status: () => api<SyncStatus>("/sync/pioneer/status"),
+  run: () => api<{ configured: boolean; started?: boolean; alreadyRunning?: boolean }>("/sync/pioneer/run", { method: "POST" }),
+};
