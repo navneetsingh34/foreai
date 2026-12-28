@@ -63,8 +63,8 @@ services:
       # Files are saved on the instance's disk, which the free plan WIPES on every restart and deploy.
       - key: UPLOAD_DIR
         value: /tmp/uploads
-      # Lets an outside timer start the daily Pioneer import (free plan has no cron). See DEPLOY.md.
-      - key: SYNC_TOKEN
+      # Shared secret for the pioneer-sync service (it calls /api/v1/internal/import/*).
+      - key: IMPORT_TOKEN
         generateValue: true
 
   # ---------- Public website (Next.js) ----------
@@ -94,3 +94,25 @@ services:
         value: 22
       - key: BACKEND_URL
         value: https://foreai-api.onrender.com
+
+  # ---------- Pioneer import (small web service; an outside timer calls POST /run, the free plan has no cron) ----------
+  - type: web
+    name: foreai-pioneer-sync
+    runtime: node
+    plan: free
+    rootDir: pioneer-sync
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: 22
+      - key: BACKEND_URL
+        value: https://foreai-api.onrender.com
+      - key: IMPORT_TOKEN
+        fromService:
+          type: web
+          name: foreai-api
+          envVarKey: IMPORT_TOKEN
+      - key: TRIGGER_TOKEN
+        generateValue: true
