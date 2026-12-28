@@ -10,7 +10,7 @@ const examples: [string, string][] = [
   ["Boise", "/listings?q=Boise"],
 ];
 
-/** The home page's search box: describe the home in words, and the results open on the listings page. */
+/** The home page search box: a question typed here opens the AI assistant. */
 export function AISearch() {
   return (
     <div>

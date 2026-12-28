@@ -5,7 +5,6 @@ import { SiteHeader } from "@/components/SiteHeader";
 import { SiteFooter } from "@/components/SiteFooter";
 import { FilterBar } from "@/components/home/FilterBar";
 import { AiSearchBox } from "@/components/ai-search/AiSearchBox";
-import { UnderstoodAs } from "@/components/ai-search/UnderstoodAs";
 import { PropertyCard } from "@/components/property/PropertyCard";
 import { searchListings, type ListingSearch } from "@/lib/listings";
 
@@ -20,8 +19,6 @@ export default async function ListingsPage({ searchParams }: { searchParams: Pro
     const v = sp[k];
     if (typeof v === "string" && v) search[k] = v.slice(0, 100);
   }
-  const ai = typeof sp.ai === "string" ? sp.ai.slice(0, 500) : "";
-  const skip = typeof sp.skip === "string" ? sp.skip.slice(0, 200) : "";
 
   return (
     <>
@@ -31,19 +28,18 @@ export default async function ListingsPage({ searchParams }: { searchParams: Pro
           All <em className="text-terracotta">listings</em>
         </h1>
         <p className="mt-4 max-w-2xl text-muted">
-          Every listing gathered from different websites and public notices, newest first. Search in plain words, or use the filters.
+          Every listing gathered from different websites and public notices, newest first. Use the filters, or ask FOREAI in plain words.
         </p>
 
         <div className="mt-8">
-          <AiSearchBox key={ai} initial={ai} />
+          <AiSearchBox />
         </div>
-        {ai && <UnderstoodAs search={search} ai={ai} skip={skip} none={sp.none === "1"} why={typeof sp.why === "string" ? sp.why : ""} />}
         <p className="label my-4 text-center text-muted">or search and filter</p>
 
         {/* Searching and applying filters land here (#results); the sticky header is about 73px tall. */}
         <div id="results" className="scroll-mt-24">
-          <Suspense key={JSON.stringify([search, ai])} fallback={<ResultsSkeleton />}>
-            <Results search={search} ai={ai} skip={skip} />
+          <Suspense key={JSON.stringify(search)} fallback={<ResultsSkeleton />}>
+            <Results search={search} />
           </Suspense>
         </div>
       </main>
@@ -52,14 +48,14 @@ export default async function ListingsPage({ searchParams }: { searchParams: Pro
   );
 }
 
-async function Results({ search, ai, skip }: { search: ListingSearch; ai: string; skip: string }) {
+async function Results({ search }: { search: ListingSearch }) {
   // Newest first unless the visitor picks another order.
   const data = await searchListings({ ...search, sort: search.sort || "newest", pageSize: "24" });
   const items = data?.items ?? [];
   const pages = data ? Math.ceil(data.total / data.pageSize) : 0;
   const filtered = Object.entries(search).some(([k, v]) => v && k !== "page");
   const pageHref = (n: number) => {
-    const qs = new URLSearchParams(Object.entries({ ...search, ai, skip, page: String(n) }).filter(([, v]) => v) as [string, string][]);
+    const qs = new URLSearchParams(Object.entries({ ...search, page: String(n) }).filter(([, v]) => v) as [string, string][]);
     return `/listings?${qs}#results`;
   };
 
