@@ -118,7 +118,7 @@ export class ImportService {
       for (const s of sales) {
         if (!s.photoUrl) continue;
         const l = await this.prisma.listing.findFirst({ where: { sourceId: source.id, sourceRef: s.file, deletedAt: null }, select: { propertyId: true } });
-        if (l && (await this.prisma.photo.count({ where: { propertyId: l.propertyId } })) === 0) summary.needsPhoto.push({ file: s.file, photoUrl: s.photoUrl });
+        if (l && (await this.media.livePhotoCount(l.propertyId)) === 0) summary.needsPhoto.push({ file: s.file, photoUrl: s.photoUrl });
       }
     }
 
@@ -134,7 +134,7 @@ export class ImportService {
     const source = await this.prisma.source.findUnique({ where: { name: sourceName } });
     const l = source ? await this.prisma.listing.findFirst({ where: { sourceId: source.id, sourceRef: file, deletedAt: null }, select: { propertyId: true } }) : null;
     if (!l) return { attached: false, reason: 'listing not found' };
-    if ((await this.prisma.photo.count({ where: { propertyId: l.propertyId } })) > 0) return { attached: false, reason: 'already has a photo' };
+    if ((await this.media.livePhotoCount(l.propertyId)) > 0) return { attached: false, reason: 'already has a photo' };
     await this.media.uploadPhotos(l.propertyId, [{ originalname: filename, size: buffer.length, buffer } as never], SYSTEM_USER);
     return { attached: true };
   }

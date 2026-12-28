@@ -4,42 +4,65 @@ import { randomUUID } from 'crypto';
 import { createReadStream, existsSync } from 'fs';
 import { mkdir, readFile, unlink, writeFile } from 'fs/promises';
 import { dirname, join, resolve, sep } from 'path';
+import { Readable } from 'stream';
+import { PrismaService } from '../prisma/prisma.service';
 
 /**
- * Stores uploaded files on local disk under UPLOAD_DIR (default ./uploads). The database keeps only
- * the storage key. TODO(spec section 2): move to S3-compatible storage (e.g. Cloudflare R2) before deploying.
+ * Stores uploaded files either on local disk under UPLOAD_DIR (default ./uploads, good for development) or in the
+ * database (STORAGE=db, the default when NODE_ENV=production) so they survive a host whose disk is wiped on deploy.
+ * The photo/document rows keep only the storage key.
  */
 @Injectable()
 export class StorageService {
   private readonly logger = new Logger(StorageService.name);
   private readonly root: string;
+  private readonly useDb: boolean;
 
-  constructor(config: ConfigService) {
+  constructor(config: ConfigService, private readonly prisma: PrismaService) {
     this.root = resolve(config.get<string>('UPLOAD_DIR')?.trim() || 'uploads');
+    const mode = config.get<string>('STORAGE')?.trim().toLowerCase();
+    this.useDb = mode ? mode === 'db' : config.get<string>('NODE_ENV') === 'production';
   }
 
   /** Saves the bytes under a new random key like "documents/3f2a….pdf". */
   async save(folder: 'documents' | 'photos', ext: string, data: Buffer): Promise<string> {
     const key = `${folder}/${randomUUID()}.${ext}`;
+    if (this.useDb) {
+      await this.prisma.storedFile.create({ data: { key, data: new Uint8Array(data), size: data.length } });
+      return key;
+    }
     const path = this.pathFor(key);
     await mkdir(dirname(path), { recursive: true });
     await writeFile(path, data, { flag: 'wx' });
     return key;
   }
 
-  read(key: string) {
+  async read(key: string): Promise<Buffer> {
+    if (this.useDb) {
+      const row = await this.prisma.storedFile.findUnique({ where: { key } });
+      if (!row) throw new NotFoundException('File not found');
+      return Buffer.from(row.data);
+    }
     return readFile(this.pathFor(key));
   }
 
-  stream(key: string) {
+  async stream(key: string): Promise<Readable> {
+    if (this.useDb) return Readable.from(await this.read(key));
     const path = this.pathFor(key);
     if (!existsSync(path)) throw new NotFoundException('File not found');
     return createReadStream(path);
   }
 
+  /** True when the bytes for this key are still there (an upload can vanish if the host wipes its disk). */
+  async exists(key: string): Promise<boolean> {
+    if (this.useDb) return (await this.prisma.storedFile.count({ where: { key } })) > 0;
+    return existsSync(this.pathFor(key));
+  }
+
   async remove(key: string) {
     try {
-      await unlink(this.pathFor(key));
+      if (this.useDb) await this.prisma.storedFile.deleteMany({ where: { key } });
+      else await unlink(this.pathFor(key));
     } catch (err) {
       this.logger.warn(`Could not delete ${key}: ${err instanceof Error ? err.message : err}`);
     }

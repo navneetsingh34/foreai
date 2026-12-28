@@ -151,7 +151,7 @@ export class MediaService implements OnApplicationBootstrap {
   async documentFile(id: string) {
     const doc = await this.prisma.document.findUnique({ where: { id } });
     if (!doc) throw new NotFoundException('Document not found');
-    return { stream: this.storage.stream(doc.storageKey), mime: doc.mime, filename: doc.filename };
+    return { stream: await this.storage.stream(doc.storageKey), mime: doc.mime, filename: doc.filename };
   }
 
   // ---------- photos (per property) ----------
@@ -162,6 +162,20 @@ export class MediaService implements OnApplicationBootstrap {
       orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
       select: { id: true, caption: true, sortOrder: true, createdAt: true },
     });
+  }
+
+  /**
+   * How many photos of this property still have their file. Rows whose file is gone (a host that wiped its disk) are
+   * removed, so the property shows "photo coming soon" instead of a broken image and an importer can add the photo again.
+   */
+  async livePhotoCount(propertyId: string): Promise<number> {
+    const photos = await this.prisma.photo.findMany({ where: { propertyId }, select: { id: true, storageKey: true } });
+    let live = 0;
+    for (const p of photos) {
+      if (await this.storage.exists(p.storageKey)) live++;
+      else await this.prisma.photo.delete({ where: { id: p.id } });
+    }
+    return live;
   }
 
   async uploadPhotos(propertyId: string, files: UploadedFile[], user: RequestUser) {
@@ -219,7 +233,7 @@ export class MediaService implements OnApplicationBootstrap {
   async photoFile(id: string) {
     const photo = await this.prisma.photo.findUnique({ where: { id } });
     if (!photo) throw new NotFoundException('Photo not found');
-    return { stream: this.storage.stream(photo.storageKey), mime: mimeFromKey(photo.storageKey) };
+    return { stream: await this.storage.stream(photo.storageKey), mime: mimeFromKey(photo.storageKey) };
   }
 
   // ---------- helpers ----------
