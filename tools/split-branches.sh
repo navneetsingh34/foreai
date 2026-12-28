@@ -5,7 +5,7 @@
 set -e
 cd "$(git rev-parse --show-toplevel)"
 for app in backend frontend admin pioneer-sync; do
-  git subtree split --prefix="$app" -b "$app" --rejoin >/dev/null 2>&1 || git subtree split --prefix="$app" -b "$app" >/dev/null
+  git subtree split --prefix="$app" -b "$app" >/dev/null
   echo "branch $app -> $(git rev-parse --short "$app")"
 done
 if [ "$1" = "push" ]; then
